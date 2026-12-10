@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 /// Set by the GitHub workflow; 0 in development builds, which never update.
 const buildNumber = int.fromEnvironment('BUILD_NUMBER');
 
-const releasesUrl = 'https://github.com/aymenleknouchedev/izi-food/releases';
+const releasesUrl = 'https://github.com/aymenleknouchedev/izi-fastfood/releases';
 const installerName = 'izi-food-setup.exe';
 
 enum CheckResult { upToDate, ready, offline }
