@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F58A43"/>
+      <stop offset="1" stop-color="#C9461A"/>
+    </linearGradient>
+    <filter id="s" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#5a1c05" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" rx="230" fill="url(#bg)"/>
+  <g filter="url(#s)" fill="#fff">
+    <text x="494" y="560" text-anchor="middle" font-family="Arial Black, Arial" font-weight="900" font-style="italic" font-size="390" letter-spacing="10">IZI</text>
+    <text x="512" y="700" text-anchor="middle" font-family="Arial, Helvetica" font-weight="700" font-size="128" letter-spacing="34">FOOD</text>
+  </g>
+  <path d="M300 790 Q512 905 724 790" fill="none" stroke="#0B3B3B" stroke-width="54" stroke-linecap="round"/>
+</svg>
