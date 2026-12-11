@@ -82,6 +82,24 @@ class _Sections extends StatelessWidget {
                         ),
                       ),
                       Btn(
+                        key: ValueKey('printer ${s.id}'),
+                        label: ticketPlaces[s.printer],
+                        icon: switch (s.printer) {
+                          'counter' => Icons.local_cafe_outlined,
+                          'none' => Icons.print_disabled_outlined,
+                          _ => Icons.soup_kitchen_outlined,
+                        },
+                        width: 160,
+                        height: 58,
+                        size: 15,
+                        onTap: () {
+                          // Kitchen, then counter, then no ticket, and round again.
+                          const order = ['kitchen', 'counter', 'none'];
+                          pos.saveCategory(s.copyWith(printer: order[(order.indexOf(s.printer) + 1) % order.length]));
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      Btn(
                         icon: Icons.edit_outlined,
                         width: 58,
                         height: 58,

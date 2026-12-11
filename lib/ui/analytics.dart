@@ -209,6 +209,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   ),
                 ),
               const SizedBox(height: 10),
+              _types(d),
+              const SizedBox(height: 10),
               Expanded(
                 child: ListView.builder(
                   itemExtent: 62,
@@ -228,10 +230,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                               SizedBox(width: 190, child: Text(_name(x, i), style: ts(17))),
                               SizedBox(
                                 width: 110,
-                                child: Text(
-                                  tr('${x.count} فاتورة', '${x.count} tickets'),
-                                  style: ts(14, color: C.muted),
-                                ),
+                                child: Text(tr('${x.count} طلب', '${x.count} cdes'), style: ts(14, color: C.muted)),
                               ),
                               Expanded(
                                 child: Align(
@@ -275,4 +274,151 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       },
     ),
   );
+
+  /// The chosen day by order type, and a way to see it hour by hour.
+  Widget _types(DayTotals d) {
+    final types = pos.db.byType(d.day);
+    return SizedBox(
+      height: 64,
+      child: Row(
+        children: [
+          for (final e in orderTypes.entries) ...[
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: cardBox(radius: 14),
+                child: Row(
+                  children: [
+                    Icon(switch (e.key) {
+                      'here' => Icons.restaurant,
+                      'take' => Icons.shopping_bag_outlined,
+                      _ => Icons.delivery_dining,
+                    }, color: C.brand),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tr('${e.value} · ${types[e.key]?.$1 ?? 0}', '${e.value} · ${types[e.key]?.$1 ?? 0}'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ts(14, color: C.muted),
+                          ),
+                          Text(
+                            tr('${money(types[e.key]?.$2 ?? 0)} دج', '${money(types[e.key]?.$2 ?? 0)} DA'),
+                            style: ts(18, w: FontWeight.w800),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Btn(
+            key: const ValueKey('by hour'),
+            label: tr('حسب الساعة', 'Par heure'),
+            icon: Icons.schedule,
+            width: 190,
+            height: 64,
+            onTap: () => _hours(d),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _hours(DayTotals d) {
+    final hours = pos.db.byHour(d.day);
+    final most = hours.fold(1, (m, h) => max(m, h.sales));
+    return showModal<void>(
+      context,
+      width: 900,
+      height: 700,
+      child: Builder(
+        builder: (context) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ModalHeader(
+              tr('ساعة بساعة · ${_name(d, selected)}', 'Heure par heure · ${_name(d, selected)}'),
+              subtitle: tr('الطلبات، المبيعات، والأكثر طلباً', 'Commandes, ventes et le plus demandé'),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: hours.isEmpty
+                  ? Center(
+                      child: Text(
+                        tr('لا مبيعات في هذا اليوم', 'Aucune vente ce jour-là'),
+                        style: ts(20, color: C.muted),
+                      ),
+                    )
+                  : ListView(
+                      children: [
+                        for (final h in hours)
+                          Container(
+                            height: 58,
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: cardBox(radius: 14),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 120,
+                                  child: Text(
+                                    '${h.hour.toString().padLeft(2, '0')}:00',
+                                    style: ts(19, w: FontWeight.w800),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 90,
+                                  child: Text(tr('${h.orders} طلب', '${h.orders} cdes'), style: ts(14, color: C.muted)),
+                                ),
+                                Expanded(
+                                  child: Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: FractionallySizedBox(
+                                      widthFactor: max(h.sales / most, .02),
+                                      child: Container(
+                                        height: 14,
+                                        decoration: BoxDecoration(
+                                          color: C.brand,
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 130,
+                                  child: Text(
+                                    tr('${money(h.sales)} دج', '${money(h.sales)} DA'),
+                                    textAlign: TextAlign.end,
+                                    style: ts(17, w: FontWeight.w800),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 200,
+                                  child: Text(
+                                    h.top,
+                                    textAlign: TextAlign.end,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: ts(15, color: C.brand),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

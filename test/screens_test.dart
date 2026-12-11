@@ -141,6 +141,45 @@ void main() {
     expect(pos.onScreen, isEmpty);
   });
 
+  testWidgets('the kitchen marks an order ready', (tester) async {
+    pos.add(CartLine.of(named('Café'), 1));
+    pos.pay();
+    pos.closeScreenPapers();
+    await start(tester);
+    await touch(tester, find.text('المطبخ'));
+    expect(find.text('#1'), findsOneWidget);
+    await touch(tester, find.byKey(ValueKey('done ${pos.paid!.id}')));
+    expect(pos.ready.single.orderNo, 1);
+    expect(find.byKey(ValueKey('ready ${pos.paid!.id}')), findsOneWidget);
+  });
+
+  testWidgets('a long press marks an item sold out for today', (tester) async {
+    await start(tester);
+    await tester.longPress(find.text('Chawarma'));
+    await tester.pumpAndSettle();
+    await touch(tester, find.text('نفد'));
+    expect(pos.isOutToday(named('Chawarma')), isTrue);
+    await touch(tester, find.text('Chawarma'));
+    expect(pos.total, 0);
+  });
+
+  testWidgets('a delivery customer fills in from their phone', (tester) async {
+    pos.add(CartLine.of(named('Jus'), 1));
+    pos.setType('delivery');
+    pos.setDeliveryInfo(phone: '0661', client: 'Samir', address: 'Rue 5');
+    pos.pay();
+    pos.closeScreenPapers();
+    await start(tester);
+    await section(tester, 'Boissons');
+    await touch(tester, find.text('Jus'));
+    await touch(tester, find.byKey(const ValueKey('type delivery')));
+    await touch(tester, find.byKey(const ValueKey('delivery client')));
+    await type(tester, '0661');
+    expect(find.text('Samir'), findsOneWidget);
+    await touch(tester, find.byKey(const ValueKey('save delivery')));
+    expect((pos.bill.phone, pos.bill.client, pos.bill.address), ('0661', 'Samir', 'Rue 5'));
+  });
+
   testWidgets('another customer from the screen', (tester) async {
     await start(tester);
     await section(tester, 'Boissons');
@@ -273,11 +312,15 @@ void main() {
 
         await touch(tester, find.text(tr('الصندوق', 'Caisse')));
         await press(tester, LogicalKeyboardKey.escape);
+        await touch(tester, find.text(tr('المطبخ', 'Cuisine')));
+        await press(tester, LogicalKeyboardKey.escape);
 
         for (final label in [tr('التحليلات', 'Statistiques'), tr('الإعدادات', 'Réglages')]) {
           await touch(tester, find.text(label));
           await type(tester, '12345');
           if (label == tr('التحليلات', 'Statistiques')) {
+            await touch(tester, find.byKey(const ValueKey('by hour')));
+            await close();
             await touch(tester, find.text(tr('سجل المراقبة', 'Journal de contrôle')));
             await touch(tester, find.text(tr('كل شيء', 'Tout')));
             await press(tester, LogicalKeyboardKey.escape);

@@ -155,7 +155,9 @@ ReceiptDoc saleReceipt(ShopInfo shop, Sale sale, List<CartLine> lines, {Customer
     d.gap(6);
     d.title(tr('طلب رقم ${sale.orderNo}', 'Commande n° ${sale.orderNo}'), size: 44);
     if (orderTypes[sale.orderType] != null) d.center(orderTypes[sale.orderType]!, size: 26);
+    if (sale.table.isNotEmpty) d.center(tr('طاولة ${sale.table}', 'Table ${sale.table}'), size: 30);
   }
+  _deliveryTo(d, sale);
   d.pair(tr('فاتورة ${sale.number}', 'Ticket ${sale.number}'), stampText(sale.at), size: 22);
   d.rule();
   for (final l in lines) {
@@ -182,17 +184,28 @@ ReceiptDoc saleReceipt(ShopInfo shop, Sale sale, List<CartLine> lines, {Customer
   return d;
 }
 
+/// Who the delivery goes to, when known.
+void _deliveryTo(ReceiptDoc d, Sale sale) {
+  if (sale.phone.isEmpty && sale.address.isEmpty && sale.client.isEmpty) return;
+  d.rule();
+  if (sale.client.isNotEmpty) d.line(sale.client, size: 26, bold: true);
+  if (sale.phone.isNotEmpty) d.line(tr('الهاتف: ${sale.phone}', 'Tél : ${sale.phone}'), size: 26, bold: true);
+  if (sale.address.isNotEmpty) d.line(sale.address, size: 24);
+}
+
 /// The kitchen's copy: big order number, what to make and how, no prices.
-ReceiptDoc kitchenTicket(Sale sale, List<CartLine> all) {
+ReceiptDoc kitchenTicket(Sale sale, List<CartLine> all, {String place = 'kitchen'}) {
   final lines = [
     for (final l in all)
       if (!l.isDelivery) l,
   ];
   final d = ReceiptDoc();
-  d.title(tr('مطبخ', 'Cuisine'), size: 26);
+  d.title(place == 'counter' ? tr('كاونتر', 'Comptoir') : tr('مطبخ', 'Cuisine'), size: 26);
   d.title('#${sale.orderNo ?? sale.number}', size: 72);
   if (orderTypes[sale.orderType] != null) d.title(orderTypes[sale.orderType]!, size: 34);
+  if (sale.table.isNotEmpty) d.title(tr('طاولة ${sale.table}', 'Table ${sale.table}'), size: 40);
   d.center(stampText(sale.at));
+  _deliveryTo(d, sale);
   d.rule();
   for (final l in lines) {
     d.line('${qtyText(l.qty, l.byWeight)} × ${l.name}', size: 32, bold: true);

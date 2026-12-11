@@ -304,7 +304,7 @@ class Pos extends ChangeNotifier {
   /// bill is added to that customer's debt and no money comes in.
   void pay({Customer? on}) {
     if (cart.isEmpty) return;
-    paid = db.addSale(cart, now(), customerId: on?.id, type: bill.type);
+    paid = db.addSale(cart, now(), customerId: on?.id, type: bill.type, info: bill);
     if (on == null) {
       log('sale', tr('بيع فاتورة ${paid!.number}', 'Vente ticket ${paid!.number}'), paid!.total);
     } else {
@@ -319,6 +319,7 @@ class Pos extends ChangeNotifier {
     bill.lines = [];
     bill.selected = -1;
     bill.type = defaultType;
+    bill.clearInfo();
     products = db.products();
     sounds.sold();
     _changed();
@@ -342,6 +343,11 @@ class Pos extends ChangeNotifier {
     bill.lines = _paidLines;
     bill.selected = cart.length - 1;
     bill.type = sale.orderType ?? defaultType;
+    bill
+      ..table = sale.table
+      ..phone = sale.phone
+      ..client = sale.client
+      ..address = sale.address;
     products = db.products();
     paid = null;
     _changed();
@@ -399,12 +405,89 @@ class Pos extends ChangeNotifier {
   /// The kitchen's copy goes to its own printer when one is chosen, else to the counter's.
   String get kitchenPrinter => text('kitchenPrinter').isEmpty ? text('printer') : text('kitchenPrinter');
 
-  Future<bool> printKitchen(Sale sale, List<CartLine> lines) {
-    if (kitchenPrinter.isEmpty) {
-      _toScreen(kitchenTicket(sale, lines));
-      return Future.value(false);
+  /// Where a line is made: its section says kitchen, counter or no ticket.
+  String placeOf(CartLine l) {
+    if (l.productId == null) return 'kitchen';
+    return category(byId(l.productId!)?.categoryId)?.printer ?? 'kitchen';
+  }
+
+  /// One making ticket per place: the kitchen's to its printer, the counter's to the receipt printer.
+  Future<bool> printKitchen(Sale sale, List<CartLine> lines) async {
+    var ok = true;
+    for (final place in ['kitchen', 'counter']) {
+      final mine = [
+        for (final l in lines)
+          if (!l.isDelivery && placeOf(l) == place) l,
+      ];
+      if (mine.isEmpty) continue;
+      final doc = kitchenTicket(sale, mine, place: place);
+      final to = place == 'kitchen' ? kitchenPrinter : text('printer');
+      if (to.isEmpty) {
+        _toScreen(doc);
+        ok = false;
+      } else {
+        ok = await printDoc(doc, to: to) && ok;
+      }
     }
-    return printDoc(kitchenTicket(sale, lines), to: kitchenPrinter);
+    return ok;
+  }
+
+  // Orders: tables, delivery customers, the kitchen screen, items sold out today.
+
+  void setTable(String table) {
+    bill.table = table.trim();
+    _changed();
+  }
+
+  void setDeliveryInfo({required String phone, required String client, required String address}) {
+    bill
+      ..phone = phone.trim()
+      ..client = client.trim()
+      ..address = address.trim();
+    _changed();
+  }
+
+  /// A delivery customer met before, found by phone number.
+  Client? clientByPhone(String phone) => phone.trim().isEmpty ? null : db.client(phone.trim());
+
+  /// Today's orders still being made, oldest first.
+  List<Sale> get cooking => [
+    for (final s in db.kitchenOrders(now()))
+      if (s.readyAt == null) s,
+  ];
+
+  /// Today's ready orders, last ready first.
+  List<Sale> get ready => [
+    for (final s in db.kitchenOrders(now()))
+      if (s.readyAt != null) s,
+  ]..sort((a, b) => b.readyAt!.compareTo(a.readyAt!));
+
+  void setReady(Sale sale, bool ready) {
+    db.setReady(sale.id, ready ? now() : null);
+    if (ready) sounds.sold();
+    notifyListeners();
+  }
+
+  /// Items the owner marked as finished for today; they come back tomorrow.
+  Set<int> get outToday {
+    final v = text('outToday');
+    final day = dayKey(now());
+    if (!v.startsWith('$day:')) return {};
+    return {for (final x in v.substring(day.length + 1).split(',')) ?int.tryParse(x)};
+  }
+
+  bool isOutToday(Product p) => outToday.contains(p.id);
+
+  void toggleOutToday(Product p) {
+    final ids = outToday;
+    ids.contains(p.id) ? ids.remove(p.id) : ids.add(p.id!);
+    set('outToday', '${dayKey(now())}:${ids.join(',')}');
+    log(
+      'stock',
+      ids.contains(p.id)
+          ? tr('${p.name}: نفد اليوم', '${p.name} : épuisé aujourd’hui')
+          : tr('${p.name}: متوفر من جديد', '${p.name} : de nouveau disponible'),
+    );
   }
 
   /// A credit sale's ticket also says who owes it and how much in all.

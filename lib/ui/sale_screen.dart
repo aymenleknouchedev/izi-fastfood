@@ -13,7 +13,9 @@ import 'analytics.dart';
 import 'dialogs.dart';
 import 'cash.dart';
 import 'forms.dart';
+import 'kitchen.dart';
 import 'options.dart';
+import 'order_info.dart';
 import 'pin.dart';
 import 'paper_view.dart';
 import 'products.dart';
@@ -263,6 +265,12 @@ class _SaleScreenState extends State<SaleScreen> {
           item(tr('بحث', 'Rechercher'), Icons.search, _search),
           item(tr('سعر حر', 'Prix libre'), Icons.sell_outlined, _freePrice),
           item(tr('القائمة', 'Menu'), Icons.menu_book_outlined, () => openProducts(context, pos)),
+          item(
+            tr('المطبخ', 'Cuisine'),
+            Icons.soup_kitchen_outlined,
+            () => _page(KitchenScreen(pos)),
+            badge: pos.cooking.length,
+          ),
           item(tr('الصندوق', 'Caisse'), Icons.point_of_sale_outlined, () => _page(CashScreen(pos))),
           item(
             tr('التحليلات', 'Statistiques'),
@@ -450,13 +458,41 @@ class _SaleScreenState extends State<SaleScreen> {
     ),
   );
 
+  /// A long press marks an item finished for today, or brings it back.
+  Future<void> _toggleOut(Product p) async {
+    final out = pos.isOutToday(p);
+    if (await confirm(
+      context,
+      out
+          ? tr('${p.name} متوفر من جديد؟', '${p.name} de nouveau disponible ?')
+          : tr('${p.name} نفد اليوم؟', '${p.name} épuisé aujourd’hui ?'),
+      out
+          ? tr('يعود إلى القائمة.', 'Il revient dans le menu.')
+          : tr('لا يُباع حتى الغد، أو حتى ضغطة طويلة أخرى.', 'Plus vendu jusqu’à demain, ou un autre appui long.'),
+      out ? tr('متوفر', 'Disponible') : tr('نفد', 'Épuisé'),
+    )) {
+      pos.toggleOutToday(p);
+    }
+  }
+
   Widget _tile(Product p) {
     var inCart = 0.0;
     for (final l in pos.cart) {
       if (l.productId == p.id) inCart += l.qty;
     }
+    final out = pos.isOutToday(p);
     return Tap(
-      onTap: () => _pick(p),
+      onTap: out
+          ? () {
+              pos.sounds.error();
+              toast(
+                context,
+                tr('${p.name} نفد اليوم. ضغطة طويلة لإرجاعه.', '${p.name} est épuisé. Appui long pour le remettre.'),
+                error: true,
+              );
+            }
+          : () => _pick(p),
+      onLongPress: () => _toggleOut(p),
       child: Stack(
         clipBehavior: Clip.none,
         fit: StackFit.expand,
@@ -493,6 +529,21 @@ class _SaleScreenState extends State<SaleScreen> {
               ],
             ),
           ),
+          if (out)
+            Positioned.fill(
+              child: Container(
+                decoration: BoxDecoration(color: C.bg.withValues(alpha: .78), borderRadius: BorderRadius.circular(20)),
+                alignment: Alignment.center,
+                child: Transform.rotate(
+                  angle: -.2,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                    decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(8)),
+                    child: Text(tr('نفد اليوم', 'Épuisé'), style: ts(17, color: Colors.white)),
+                  ),
+                ),
+              ),
+            ),
           if (p.stock != null && p.stock! <= 5)
             PositionedDirectional(
               start: 10,
@@ -677,7 +728,35 @@ class _SaleScreenState extends State<SaleScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _orderTypeRow(),
-        if (pos.bill.type == 'delivery') ...[
+        if (pos.bill.type == 'here' && !_slip) ...[
+          const SizedBox(height: 6),
+          Btn(
+            key: const ValueKey('table'),
+            label: pos.bill.table.isEmpty
+                ? tr('رقم الطاولة (اختياري)', 'N° de table (facultatif)')
+                : tr('طاولة ${pos.bill.table}', 'Table ${pos.bill.table}'),
+            icon: Icons.table_restaurant_outlined,
+            height: 52,
+            size: 15,
+            radius: 14,
+            color: pos.bill.table.isEmpty ? C.card : C.selected,
+            onTap: _table,
+          ),
+        ],
+        if (pos.bill.type == 'delivery' && !_slip) ...[
+          const SizedBox(height: 6),
+          Btn(
+            key: const ValueKey('delivery client'),
+            label: pos.bill.phone.isEmpty && pos.bill.client.isEmpty
+                ? tr('الزبون: الهاتف والعنوان', 'Client : téléphone et adresse')
+                : [pos.bill.client, pos.bill.phone].where((x) => x.isNotEmpty).join(' · '),
+            icon: Icons.person_pin_circle_outlined,
+            height: 52,
+            size: 15,
+            radius: 14,
+            color: pos.bill.phone.isEmpty ? C.card : C.selected,
+            onTap: () => askDeliveryInfo(context, pos),
+          ),
           const SizedBox(height: 6),
           Btn(
             key: const ValueKey('delivery fee'),
@@ -695,6 +774,20 @@ class _SaleScreenState extends State<SaleScreen> {
       ],
     ),
   );
+
+  /// The paid order's slip is on screen: it needs the room more than the next order's details.
+  bool get _slip => pos.paid != null && pos.cart.isEmpty;
+
+  Future<void> _table() async {
+    final n = await askNumber(
+      context,
+      title: tr('رقم الطاولة', 'Numéro de table'),
+      label: tr('الطاولة، 0 = بلا طاولة', 'Table, 0 = aucune'),
+      action: tr('تأكيد', 'Valider'),
+      allowZero: true,
+    );
+    if (n != null) pos.setTable(n == 0 ? '' : '$n');
+  }
 
   Future<void> _deliveryFee() async {
     final fee = await askNumber(
@@ -760,7 +853,14 @@ class _SaleScreenState extends State<SaleScreen> {
             style: ts(96, w: FontWeight.w800, color: C.brand, height: 1.1),
           ),
           if (orderTypes[sale.orderType] != null)
-            Text(orderTypes[sale.orderType]!, textAlign: TextAlign.center, style: ts(20)),
+            Text(
+              [
+                orderTypes[sale.orderType]!,
+                if (sale.table.isNotEmpty) tr('طاولة ${sale.table}', 'Table ${sale.table}'),
+              ].join(' · '),
+              textAlign: TextAlign.center,
+              style: ts(20),
+            ),
           const SizedBox(height: 6),
         ] else
           const Icon(Icons.check_circle, size: 84, color: C.brand),

@@ -11,8 +11,9 @@ import '../core/i18n.dart';
 /// Touch target that sinks a little while pressed. Never takes keyboard focus,
 /// so a scanner's Enter cannot "press" it.
 class Tap extends StatefulWidget {
-  const Tap({super.key, required this.onTap, required this.child});
+  const Tap({super.key, required this.onTap, required this.child, this.onLongPress});
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final Widget child;
 
   @override
@@ -30,6 +31,7 @@ class _TapState extends State<Tap> {
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: widget.onTap,
+    onLongPress: widget.onLongPress,
     onTapDown: widget.onTap == null ? null : (_) => _set(true),
     onTapUp: (_) => _set(false),
     onTapCancel: () => _set(false),

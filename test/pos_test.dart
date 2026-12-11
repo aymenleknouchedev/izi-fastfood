@@ -366,4 +366,84 @@ void main() {
     expect(kitchenTicket(pos.paid!, lines).text, isNot(contains('× توصيل')));
     expect(pos.receiptFor(pos.paid!, lines).text, contains('توصيل'));
   });
+
+  test('a dine-in order keeps its table; tickets print it', () {
+    pos.add(CartLine.of(named('Café'), 1));
+    pos.setTable('7');
+    pos.pay();
+    expect(pos.paid!.table, '7');
+    expect(pos.bill.table, '', reason: 'the next order starts without a table');
+    final lines = pos.db.saleLines(pos.paid!.id);
+    expect(pos.receiptFor(pos.paid!, lines).text, contains('طاولة 7'));
+    pos.undoPay();
+    expect(pos.bill.table, '7');
+  });
+
+  test('delivery customers are remembered by phone', () {
+    pos.add(CartLine.of(named('Jus'), 1));
+    pos.setType('delivery');
+    pos.setDeliveryInfo(phone: '0550 11 22 33', client: 'Karim', address: 'Cité 200 logements, bloc B');
+    pos.pay();
+    expect((pos.paid!.phone, pos.paid!.client), ('0550 11 22 33', 'Karim'));
+    final text = pos.receiptFor(pos.paid!, pos.db.saleLines(pos.paid!.id)).text;
+    expect(text, allOf(contains('0550 11 22 33'), contains('bloc B')));
+    final known = pos.clientByPhone('0550 11 22 33')!;
+    expect((known.name, known.address, known.orders), ('Karim', 'Cité 200 logements, bloc B', 1));
+    expect(pos.bill.phone, '');
+  });
+
+  test('the kitchen screen: orders being made, then ready', () {
+    pos.add(CartLine.of(named('Café'), 1));
+    pos.pay();
+    pos.add(CartLine.of(named('Jus'), 1));
+    pos.pay();
+    expect(pos.cooking.map((s) => s.orderNo), [1, 2]);
+    pos.setReady(pos.cooking.first, true);
+    expect(pos.cooking.map((s) => s.orderNo), [2]);
+    expect(pos.ready.single.orderNo, 1);
+    pos.setReady(pos.ready.single, false);
+    expect(pos.cooking, hasLength(2));
+  });
+
+  test('an item sold out today comes back tomorrow', () {
+    final burger = named('Cheeseburger');
+    pos.toggleOutToday(burger);
+    expect(pos.isOutToday(burger), isTrue);
+    now = DateTime(2026, 12, 6, 9);
+    expect(pos.isOutToday(burger), isFalse);
+  });
+
+  test('each section sends its items to its own ticket', () async {
+    final printer = FakePrinter();
+    final shop = Pos(Db.memory(), printer: printer, clock: () => now)
+      ..set('printer', 'XP-80')
+      ..set('autoPrint', false);
+    Product item(String n) => shop.products.firstWhere((p) => p.name == n);
+    shop.add(CartLine.of(item('Café'), 1));
+    shop.add(CartLine.of(item('Frites'), 1));
+    expect(shop.placeOf(shop.cart.first), 'counter', reason: 'drinks are made at the counter');
+    shop.pay();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(printer.jobs, hasLength(2), reason: 'one ticket for the kitchen, one for the counter');
+
+    final drinks = shop.categories.firstWhere((c) => c.name == 'Boissons');
+    shop.saveCategory(drinks.copyWith(printer: 'none'));
+    shop.add(CartLine.of(item('Café'), 1));
+    shop.pay();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(printer.jobs, hasLength(2), reason: 'no ticket for drinks any more');
+    shop.db.close();
+  });
+
+  test('a day by order type and by hour', () {
+    pos.add(CartLine.of(named('Café'), 2));
+    pos.pay();
+    now = DateTime(2026, 12, 5, 13, 5);
+    pos.add(CartLine.of(named('Jus'), 1));
+    pos.setType('take');
+    pos.pay();
+    expect(pos.db.byType(now), {'here': (1, 160), 'take': (1, 150)});
+    final hours = pos.db.byHour(now);
+    expect(hours.map((h) => (h.hour, h.orders, h.top)), [(10, 1, 'Café'), (13, 1, 'Jus')]);
+  });
 }

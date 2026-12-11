@@ -166,14 +166,38 @@ class OptionGroup {
 
 /// A section of the menu: sandwiches, pizzas, drinks...
 class MenuSection {
-  const MenuSection({this.id, required this.name, this.art = 'plate', this.order = 0});
+  const MenuSection({this.id, required this.name, this.art = 'plate', this.order = 0, this.printer = 'kitchen'});
   final int? id;
   final String name;
   final String art;
   final int order;
 
-  MenuSection copyWith({String? name, String? art}) =>
-      MenuSection(id: id, name: name ?? this.name, art: art ?? this.art, order: order);
+  /// Where its items are printed for making: one of [ticketPlaces].
+  final String printer;
+
+  MenuSection copyWith({String? name, String? art, String? printer}) => MenuSection(
+    id: id,
+    name: name ?? this.name,
+    art: art ?? this.art,
+    order: order,
+    printer: printer ?? this.printer,
+  );
+}
+
+/// Where the items of a section are printed for making.
+Map<String, String> get ticketPlaces => {
+  'kitchen': tr('المطبخ', 'Cuisine'),
+  'counter': tr('الكاونتر', 'Comptoir'),
+  'none': tr('لا تذكرة', 'Pas de ticket'),
+};
+
+/// Who the delivery goes to; remembered by phone number.
+class Client {
+  const Client({required this.phone, this.name = '', this.address = '', this.orders = 0});
+  final String phone;
+  final String name;
+  final String address;
+  final int orders;
 }
 
 /// How the order leaves the counter.
@@ -265,9 +289,14 @@ class Bill {
     selected = this.lines.length - 1;
   }
 
-  factory Bill.fromJson(Map<String, dynamic> j) => Bill(j['n'] as int, [
-    for (final l in j['lines'] as List) CartLine.fromJson(l as Map<String, dynamic>),
-  ], j['t'] as String? ?? 'here');
+  factory Bill.fromJson(Map<String, dynamic> j) =>
+      Bill(j['n'] as int, [
+          for (final l in j['lines'] as List) CartLine.fromJson(l as Map<String, dynamic>),
+        ], j['t'] as String? ?? 'here')
+        ..table = j['table'] as String? ?? ''
+        ..phone = j['phone'] as String? ?? ''
+        ..client = j['client'] as String? ?? ''
+        ..address = j['address'] as String? ?? '';
 
   final int number;
   List<CartLine> lines;
@@ -276,11 +305,31 @@ class Bill {
   /// One of [orderTypes].
   String type;
 
+  /// Dine-in: the table it goes to.
+  String table = '';
+
+  /// Delivery: who and where.
+  String phone = '';
+  String client = '';
+  String address = '';
+
+  /// Forgets the table and the delivery details, for the next order.
+  void clearInfo() {
+    table = '';
+    phone = '';
+    client = '';
+    address = '';
+  }
+
   int get total => sumOf(lines);
 
   Map<String, dynamic> toJson() => {
     'n': number,
     't': type,
+    'table': table,
+    'phone': phone,
+    'client': client,
+    'address': address,
     'lines': [for (final l in lines) l.toJson()],
   };
 }
@@ -294,8 +343,20 @@ class Sale {
     this.customerId,
     this.orderNo,
     this.orderType,
+    this.table = '',
+    this.phone = '',
+    this.client = '',
+    this.address = '',
+    this.readyAt,
   });
   final int id;
+  final String table;
+  final String phone;
+  final String client;
+  final String address;
+
+  /// When the kitchen said it was ready; null while it is being made.
+  final DateTime? readyAt;
   final int total;
   final DateTime at;
   final bool voided;

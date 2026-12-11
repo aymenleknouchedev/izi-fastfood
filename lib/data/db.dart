@@ -18,6 +18,7 @@ class Db {
     if (_db.userVersion < 2) _transaction(_upgradeToV2);
     if (_db.userVersion < 3) _transaction(_upgradeToV3);
     if (_db.userVersion < 4) _transaction(_upgradeToV4);
+    if (_db.userVersion < 5) _transaction(_upgradeToV5);
   }
 
   factory Db.open(String path) => Db(sqlite3.open(path));
@@ -123,6 +124,23 @@ class Db {
     _db.userVersion = 4;
   }
 
+  /// Tables, delivery customers, the kitchen screen and where each section prints.
+  void _upgradeToV5() {
+    _db.execute("ALTER TABLE sales ADD COLUMN table_no TEXT NOT NULL DEFAULT ''");
+    _db.execute("ALTER TABLE sales ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
+    _db.execute("ALTER TABLE sales ADD COLUMN client TEXT NOT NULL DEFAULT ''");
+    _db.execute("ALTER TABLE sales ADD COLUMN address TEXT NOT NULL DEFAULT ''");
+    _db.execute('ALTER TABLE sales ADD COLUMN ready_at INTEGER');
+    _db.execute("ALTER TABLE categories ADD COLUMN printer TEXT NOT NULL DEFAULT 'kitchen'");
+    _db.execute(
+      "CREATE TABLE clients(phone TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', "
+      "address TEXT NOT NULL DEFAULT '', orders INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL DEFAULT 0)",
+    );
+    // Drinks are poured at the counter in the example menu.
+    _db.execute("UPDATE categories SET printer = 'counter' WHERE name = 'Boissons'");
+    _db.userVersion = 5;
+  }
+
   /// An example menu, so the first screen is not empty; the owner deletes it in one touch.
   void _seedMenu() {
     String groups(List<OptionGroup> g) => jsonEncode([for (final x in g) x.toJson()]);
@@ -150,6 +168,16 @@ class Db {
       name: 'Taille',
       required: true,
       choices: [OptionChoice('M'), OptionChoice('L', 150), OptionChoice('XL', 300)],
+    );
+    const menuBurger = OptionGroup(
+      name: 'Burger',
+      required: true,
+      choices: [OptionChoice('Classique'), OptionChoice('Cheese', 50), OptionChoice('Double', 250)],
+    );
+    const menuDrink = OptionGroup(
+      name: 'Boisson',
+      required: true,
+      choices: [OptionChoice('Canette'), OptionChoice('Jus', 30), OptionChoice('Eau')],
     );
     const combo = OptionGroup(name: 'Menu', choices: [OptionChoice('Menu : frites + boisson', 200)]);
     const sections = [
@@ -179,6 +207,7 @@ class Db {
           ('Burger classique', 400, 'burger', [combo, sauces, extras]),
           ('Cheeseburger', 450, 'burger', [combo, sauces, extras]),
           ('Double burger', 650, 'burger', [combo, sauces, extras]),
+          ('Menu Burger', 700, 'burger', [menuBurger, menuDrink, sauces]),
         ],
       ),
       (
@@ -238,7 +267,13 @@ class Db {
 
   List<MenuSection> categories() => [
     for (final r in _db.select('SELECT * FROM categories WHERE deleted = 0 ORDER BY sort, id'))
-      MenuSection(id: r['id'] as int, name: r['name'] as String, art: r['art'] as String, order: r['sort'] as int),
+      MenuSection(
+        id: r['id'] as int,
+        name: r['name'] as String,
+        art: r['art'] as String,
+        order: r['sort'] as int,
+        printer: r['printer'] as String? ?? 'kitchen',
+      ),
   ];
 
   int saveCategory(MenuSection c) {
@@ -249,7 +284,7 @@ class Db {
       );
       return _db.lastInsertRowId;
     }
-    _db.execute('UPDATE categories SET name = ?, art = ? WHERE id = ?', [c.name, c.art, c.id]);
+    _db.execute('UPDATE categories SET name = ?, art = ?, printer = ? WHERE id = ?', [c.name, c.art, c.printer, c.id]);
     return c.id!;
   }
 
@@ -387,29 +422,124 @@ class Db {
   // Sales.
 
   /// Records the sale and takes the quantities out of stock.
-  Sale addSale(List<CartLine> lines, DateTime at, {int? customerId, String type = 'here'}) => _transaction(() {
-    final total = sumOf(lines);
-    final day = DateTime(at.year, at.month, at.day).millisecondsSinceEpoch;
-    final orderNo =
-        _db.select('SELECT COALESCE(MAX(order_no), 0) + 1 AS n FROM sales WHERE at >= ?', [day]).first['n'] as int;
-    _db.execute('INSERT INTO sales(total, at, customer_id, order_no, order_type) VALUES(?, ?, ?, ?, ?)', [
-      total,
-      at.millisecondsSinceEpoch,
-      customerId,
-      orderNo,
-      type,
-    ]);
-    final id = _db.lastInsertRowId;
-    for (final l in lines) {
+  Sale addSale(List<CartLine> lines, DateTime at, {int? customerId, String type = 'here', Bill? info}) => _transaction(
+    () {
+      final total = sumOf(lines);
+      final day = DateTime(at.year, at.month, at.day).millisecondsSinceEpoch;
+      final orderNo =
+          _db.select('SELECT COALESCE(MAX(order_no), 0) + 1 AS n FROM sales WHERE at >= ?', [day]).first['n'] as int;
+      final table = type == 'here' ? info?.table ?? '' : '';
+      final delivery = type == 'delivery';
+      final phone = delivery ? info?.phone ?? '' : '';
+      final client = delivery ? info?.client ?? '' : '';
+      final address = delivery ? info?.address ?? '' : '';
       _db.execute(
-        'INSERT INTO sale_items(sale_id,product_id,name,price,qty,total,by_weight,options,note,art,cost) '
-        'VALUES(?,?,?,?,?,?,?,?,?,?,(SELECT cost FROM products WHERE id = ?))',
-        [id, l.productId, l.name, l.price, l.qty, l.total, l.byWeight ? 1 : 0, l.options, l.note, l.art, l.productId],
+        'INSERT INTO sales(total, at, customer_id, order_no, order_type, table_no, phone, client, address) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [total, at.millisecondsSinceEpoch, customerId, orderNo, type, table, phone, client, address],
       );
-      _db.execute('UPDATE products SET stock = stock - ? WHERE id = ? AND stock IS NOT NULL', [l.qty, l.productId]);
+      final id = _db.lastInsertRowId;
+      for (final l in lines) {
+        _db.execute(
+          'INSERT INTO sale_items(sale_id,product_id,name,price,qty,total,by_weight,options,note,art,cost) '
+          'VALUES(?,?,?,?,?,?,?,?,?,?,(SELECT cost FROM products WHERE id = ?))',
+          [id, l.productId, l.name, l.price, l.qty, l.total, l.byWeight ? 1 : 0, l.options, l.note, l.art, l.productId],
+        );
+        _db.execute('UPDATE products SET stock = stock - ? WHERE id = ? AND stock IS NOT NULL', [l.qty, l.productId]);
+      }
+      if (phone.isNotEmpty) {
+        _db.execute(
+          'INSERT INTO clients(phone, name, address, orders, last_at) VALUES(?, ?, ?, 1, ?) '
+          'ON CONFLICT(phone) DO UPDATE SET name = excluded.name, address = excluded.address, '
+          'orders = orders + 1, last_at = excluded.last_at',
+          [phone, client, address, at.millisecondsSinceEpoch],
+        );
+      }
+      return Sale(
+        id: id,
+        total: total,
+        at: at,
+        customerId: customerId,
+        orderNo: orderNo,
+        orderType: type,
+        table: table,
+        phone: phone,
+        client: client,
+        address: address,
+      );
+    },
+  );
+
+  /// A delivery customer met before, by phone number.
+  Client? client(String phone) {
+    final r = _db.select('SELECT * FROM clients WHERE phone = ?', [phone]);
+    if (r.isEmpty) return null;
+    return Client(
+      phone: r.first['phone'] as String,
+      name: r.first['name'] as String,
+      address: r.first['address'] as String,
+      orders: r.first['orders'] as int,
+    );
+  }
+
+  /// Today's paid orders, oldest first, for the kitchen screen.
+  List<Sale> kitchenOrders(DateTime now) {
+    final day = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
+    return _db.select('SELECT * FROM sales WHERE at >= ? AND voided = 0 ORDER BY id', [day]).map(_sale).toList();
+  }
+
+  void setReady(int saleId, DateTime? at) =>
+      _db.execute('UPDATE sales SET ready_at = ? WHERE id = ?', [at?.millisecondsSinceEpoch, saleId]);
+
+  /// One day by order type: orders and money of each.
+  Map<String, (int, int)> byType(DateTime day) {
+    final from = DateTime(day.year, day.month, day.day);
+    final to = from.add(const Duration(days: 1));
+    return {
+      for (final r in _db.select(
+        "SELECT COALESCE(order_type, 'here') AS t, COUNT(*) AS n, COALESCE(SUM(total), 0) AS s FROM sales "
+        'WHERE at >= ? AND at < ? AND voided = 0 GROUP BY t',
+        [from.millisecondsSinceEpoch, to.millisecondsSinceEpoch],
+      ))
+        r['t'] as String: (r['n'] as int, r['s'] as int),
+    };
+  }
+
+  /// One day hour by hour: orders, money and the item sold most.
+  List<({int hour, int orders, int sales, String top})> byHour(DateTime day) {
+    final from = DateTime(day.year, day.month, day.day);
+    final to = from.add(const Duration(days: 1));
+    final rows = <int, ({int hour, int orders, int sales, String top})>{};
+    for (final s in _db.select('SELECT at, total FROM sales WHERE at >= ? AND at < ? AND voided = 0', [
+      from.millisecondsSinceEpoch,
+      to.millisecondsSinceEpoch,
+    ])) {
+      final h = DateTime.fromMillisecondsSinceEpoch(s['at'] as int).hour;
+      final r = rows[h];
+      rows[h] = (hour: h, orders: (r?.orders ?? 0) + 1, sales: (r?.sales ?? 0) + (s['total'] as int), top: '');
     }
-    return Sale(id: id, total: total, at: at, customerId: customerId, orderNo: orderNo, orderType: type);
-  });
+    // Pieces of each item, hour by hour.
+    final tally = <int, Map<String, double>>{};
+    for (final i in _db.select(
+      'SELECT s.at, i.name, i.qty FROM sale_items i JOIN sales s ON s.id = i.sale_id '
+      "WHERE s.at >= ? AND s.at < ? AND s.voided = 0 AND i.art != 'delivery'",
+      [from.millisecondsSinceEpoch, to.millisecondsSinceEpoch],
+    )) {
+      final h = DateTime.fromMillisecondsSinceEpoch(i['at'] as int).hour;
+      final items = tally.putIfAbsent(h, () => {});
+      items[i['name'] as String] = (items[i['name']] ?? 0) + (i['qty'] as num).toDouble();
+    }
+    String top(int h) {
+      final items = tally[h];
+      if (items == null || items.isEmpty) return '';
+      return items.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+    }
+
+    return [
+      for (final h in rows.keys.toList()..sort())
+        (hour: h, orders: rows[h]!.orders, sales: rows[h]!.sales, top: top(h)),
+    ];
+  }
 
   /// Cancels a sale once, putting its quantities back.
   void voidSale(int id) => _transaction(() {
@@ -431,6 +561,11 @@ class Db {
     customerId: r['customer_id'] as int?,
     orderNo: r['order_no'] as int?,
     orderType: r['order_type'] as String?,
+    table: r['table_no'] as String? ?? '',
+    phone: r['phone'] as String? ?? '',
+    client: r['client'] as String? ?? '',
+    address: r['address'] as String? ?? '',
+    readyAt: r['ready_at'] == null ? null : DateTime.fromMillisecondsSinceEpoch(r['ready_at'] as int),
   );
 
   List<Sale> recentSales([int limit = 60]) =>

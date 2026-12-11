@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../data/models.dart';
 import '../state/pos.dart';
 import 'dialogs.dart';
+import 'sections.dart';
 import 'widgets.dart';
 
 /// The cashier chooses size, sauces and extras of an item. Returns the line to add.
@@ -259,6 +260,19 @@ class _EditState extends State<_Edit> {
     setState(() => groups.add(OptionGroup(name: name)));
   }
 
+  /// For a menu (combo): one required choice among the items of a section, e.g. the drink.
+  Future<void> _fromSection() async {
+    final id = await pickSection(context, widget.pos, null);
+    if (id == null || id == 0 || !mounted) return;
+    final section = widget.pos.category(id)!;
+    final items = [
+      for (final p in widget.pos.products)
+        if (p.categoryId == id) OptionChoice(p.name),
+    ];
+    if (items.isEmpty) return;
+    setState(() => groups.add(OptionGroup(name: section.name, required: true, choices: items)));
+  }
+
   Future<void> _copy() async {
     final others = [
       for (final p in widget.pos.products)
@@ -501,6 +515,16 @@ class _EditState extends State<_Edit> {
               icon: Icons.add,
               height: 64,
               onTap: _addGroup,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Btn(
+              key: const ValueKey('from section'),
+              label: tr('اختيار من قسم (للمنيو)', 'Choix dans une catégorie (menu)'),
+              icon: Icons.fastfood_outlined,
+              height: 64,
+              onTap: _fromSection,
             ),
           ),
           const SizedBox(width: 10),
