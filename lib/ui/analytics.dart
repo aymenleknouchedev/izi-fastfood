@@ -151,7 +151,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     ),
                     const SizedBox(width: 10),
                     _card(
-                      tr('عدد الفواتير', 'Nombre de tickets'),
+                      tr('عدد الطلبات', 'Nombre de commandes'),
                       '${d.count}',
                       note: tr('اليوم السابق: ${before.count}', 'Veille : ${before.count}'),
                     ),

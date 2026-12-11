@@ -2,11 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import '../data/models.dart';
-import '../devices/receipt.dart';
 import '../state/pos.dart';
 import 'dialogs.dart';
 import 'forms.dart';
-import 'gallery.dart';
+import 'sections.dart';
 import 'widgets.dart';
 import '../core/i18n.dart';
 
@@ -75,7 +74,9 @@ class ProductsScreen extends StatefulWidget {
 
 class _ProductsScreenState extends State<ProductsScreen> {
   final query = TextEditingController();
-  bool homeOnly = false;
+
+  /// The section shown: -1 for all, 0 for the items in none.
+  int section = -1;
 
   Pos get pos => widget.pos;
 
@@ -85,177 +86,160 @@ class _ProductsScreenState extends State<ProductsScreen> {
     super.dispose();
   }
 
-  Future<void> _scanned(String code) async {
-    query.clear();
-    final p = pos.byBarcode(code);
-    if (p == null) {
-      await editProduct(context, pos, barcode: code);
-    } else {
-      await restockProduct(context, pos, p);
-    }
-  }
-
-  /// Putting a product on the home screen starts by choosing its icon.
-  Future<void> _togglePin(Product p) async {
-    var art = p.art;
-    if (!p.pinned) {
-      final chosen = await pickIcon(context, art);
-      if (chosen == null) return;
-      art = chosen;
-    }
-    pos.saveProduct(p.copyWith(art: art, pinned: !p.pinned, pinOrder: p.pinned ? 0 : pos.nextPinOrder));
+  List<Product> get _shown {
+    final q = query.text.trim();
+    return [
+      for (final p in pos.products)
+        if (matchesQuery(p, q) &&
+            (section == -1 || (section == 0 ? pos.category(p.categoryId) == null : p.categoryId == section)))
+          p,
+    ]..sort((a, b) {
+      // Same order as on the till: by section, then as placed there.
+      int at(Product p) => pos.categories.indexWhere((c) => c.id == p.categoryId);
+      final s = at(a).compareTo(at(b));
+      if (s != 0) return s;
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      return a.pinOrder.compareTo(b.pinOrder);
+    });
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: C.bg,
-    body: BarcodeListener(
-      onCode: _scanned,
-      child: ListenableBuilder(
-        listenable: pos,
-        builder: (context, _) {
-          final q = query.text.trim();
-          final list = [
-            for (final p in homeOnly ? pos.pinned : pos.products)
-              if (matchesQuery(p, q)) p,
-          ];
-          return Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PageHeader(
-                  tr('السلع (${pos.products.length})', 'Produits (${pos.products.length})'),
-                  actions: [
-                    Btn(
-                      label: q.isEmpty ? tr('بحث بالاسم', 'Rechercher par nom') : q,
-                      icon: Icons.search,
-                      width: 240,
-                      onTap: () => typeQuery(context, query, () => setState(() {})),
-                    ),
-                    if (q.isNotEmpty) Btn(icon: Icons.close, width: 64, onTap: () => setState(query.clear)),
-                    Btn(
-                      label: tr('منتج جديد', 'Nouveau produit'),
-                      icon: Icons.add,
-                      width: 190,
-                      color: C.brand,
-                      border: C.brand,
-                      fg: Colors.white,
-                      onTap: () => editProduct(context, pos),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Choice(tr('كل السلع', 'Tous les produits'), !homeOnly, () => setState(() => homeOnly = false)),
-                    const SizedBox(width: 8),
-                    Choice(
-                      tr('الشاشة الرئيسية', 'Écran principal'),
-                      homeOnly,
-                      () => setState(() => homeOnly = true),
-                      width: 220,
-                    ),
-                    const Spacer(),
-                    Text(
-                      tr('امسح باركود لإضافة كمية', 'Scannez un code-barres pour ajouter du stock'),
-                      style: ts(15, color: C.muted),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: list.isEmpty
-                      ? Center(
-                          child: Text(tr('لا توجد منتجات هنا', 'Aucun produit ici'), style: ts(20, color: C.muted)),
-                        )
-                      : ListView.builder(
-                          itemExtent: 84,
-                          itemCount: list.length,
-                          itemBuilder: (context, i) => _row(list[i]),
-                        ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    ),
-  );
-
-  Widget _row(Product p) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Tap(
-      onTap: () => editProduct(context, pos, product: p),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: cardBox(radius: 18),
-        child: Row(
-          children: [
-            if (homeOnly) ArtBox(p.art, size: 62),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(19)),
-                  Text(
-                    tr(
-                      '${p.barcode ?? 'بدون باركود'}${pos.supplier(p.supplierId) == null ? '' : ' · ${pos.supplier(p.supplierId)!.name}'}',
-                      '${p.barcode ?? 'Sans code-barres'}${pos.supplier(p.supplierId) == null ? '' : ' · ${pos.supplier(p.supplierId)!.name}'}',
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ts(13, w: FontWeight.w500, color: C.muted),
+    body: ListenableBuilder(
+      listenable: pos,
+      builder: (context, _) {
+        final q = query.text.trim();
+        final list = _shown;
+        return Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageHeader(
+                tr('القائمة (${pos.products.length} منتج)', 'Menu (${pos.products.length} produits)'),
+                actions: [
+                  Btn(
+                    label: q.isEmpty ? tr('بحث بالاسم', 'Rechercher par nom') : q,
+                    icon: Icons.search,
+                    width: 240,
+                    onTap: () => typeQuery(context, query, () => setState(() {})),
+                  ),
+                  if (q.isNotEmpty) Btn(icon: Icons.close, width: 64, onTap: () => setState(query.clear)),
+                  Btn(
+                    label: tr('الأقسام', 'Catégories'),
+                    icon: Icons.tune,
+                    width: 170,
+                    onTap: () => editSections(context, pos),
+                  ),
+                  Btn(
+                    label: tr('منتج جديد', 'Nouveau produit'),
+                    icon: Icons.add,
+                    width: 190,
+                    color: C.brand,
+                    border: C.brand,
+                    fg: Colors.white,
+                    onTap: () => editProduct(context, pos, section: section > 0 ? section : null),
                   ),
                 ],
               ),
-            ),
-            SizedBox(
-              width: 150,
-              child: Text(
-                p.stock == null
-                    ? tr('كمية غير مسجّلة', 'Quantité non enregistrée')
-                    : tr('الكمية: ${qtyText(p.stock!, p.byWeight)}', 'Quantité : ${qtyText(p.stock!, p.byWeight)}'),
-                style: ts(15, color: p.stock != null && p.stock! <= 0 ? C.red : C.muted),
-              ),
-            ),
-            SizedBox(
-              width: 140,
-              child: Text(
-                tr(
-                  '${money(p.price)} ${p.byWeight ? 'دج/كغ' : 'دج'}',
-                  '${money(p.price)} ${p.byWeight ? 'DA/kg' : 'DA'}',
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 58,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final (id, label) in [
+                      (-1, tr('الكل', 'Tout')),
+                      for (final c in pos.categories) (c.id!, c.name),
+                      if (pos.products.any((p) => pos.category(p.categoryId) == null))
+                        (0, tr('بلا قسم', 'Sans catégorie')),
+                    ])
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: Choice(label, section == id, () => setState(() => section = id), width: 150),
+                      ),
+                  ],
                 ),
-                style: ts(20, w: FontWeight.w800),
               ),
-            ),
-            if (homeOnly) ...[
-              Btn(icon: Icons.arrow_upward, width: 60, height: 60, onTap: () => pos.movePin(p, -1)),
-              const SizedBox(width: 6),
-              Btn(icon: Icons.arrow_downward, width: 60, height: 60, onTap: () => pos.movePin(p, 1)),
-              const SizedBox(width: 6),
+              const SizedBox(height: 12),
+              Expanded(
+                child: list.isEmpty
+                    ? Center(
+                        child: Text(tr('لا توجد منتجات هنا', 'Aucun produit ici'), style: ts(20, color: C.muted)),
+                      )
+                    : ListView.builder(
+                        itemExtent: 84,
+                        itemCount: list.length,
+                        itemBuilder: (context, i) => _row(list[i]),
+                      ),
+              ),
             ],
-            Btn(
-              label: tr('كمية', 'Stock'),
-              icon: Icons.add,
-              width: 120,
-              height: 60,
-              onTap: () => restockProduct(context, pos, p),
-            ),
-            const SizedBox(width: 8),
-            Btn(
-              label: tr('الرئيسية', 'Accueil'),
-              icon: p.pinned ? Icons.check_box : Icons.check_box_outline_blank,
-              width: 140,
-              height: 60,
-              color: p.pinned ? C.tag : C.card,
-              onTap: () => _togglePin(p),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     ),
   );
+
+  Widget _row(Product p) {
+    final c = pos.category(p.categoryId);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Tap(
+        onTap: () => editProduct(context, pos, product: p),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: cardBox(radius: 18, color: p.pinned ? C.card : C.bg),
+          child: Row(
+            children: [
+              if (c != null) ArtBox(c.art, size: 58) else const SizedBox(width: 58),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(19, color: p.pinned ? C.ink : C.muted),
+                    ),
+                    Text(
+                      [
+                        c?.name ?? tr('بلا قسم', 'Sans catégorie'),
+                        if (p.options.isNotEmpty) p.options.map((g) => g.name).join(tr('، ', ', ')),
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(13.5, w: FontWeight.w500, color: C.muted),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: 140,
+                child: Text(tr('${money(p.price)} دج', '${money(p.price)} DA'), style: ts(21, w: FontWeight.w800)),
+              ),
+              if (p.pinned) ...[
+                Btn(icon: Icons.arrow_upward, width: 60, height: 60, onTap: () => pos.movePin(p, -1)),
+                const SizedBox(width: 6),
+                Btn(icon: Icons.arrow_downward, width: 60, height: 60, onTap: () => pos.movePin(p, 1)),
+                const SizedBox(width: 8),
+              ],
+              Btn(
+                key: ValueKey('visible ${p.id}'),
+                label: p.pinned ? tr('ظاهر', 'Visible') : tr('مخفي', 'Masqué'),
+                icon: p.pinned ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                width: 140,
+                height: 60,
+                color: p.pinned ? C.selected : C.card,
+                onTap: () => pos.saveProduct(p.copyWith(pinned: !p.pinned, pinOrder: p.pinned ? 0 : pos.nextPinOrder)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

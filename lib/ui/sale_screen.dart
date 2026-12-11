@@ -78,27 +78,8 @@ class _SaleScreenState extends State<SaleScreen> {
     }
   });
 
-  /// Puts a product in the bill; when none is left, asks for the new goods first.
-  Future<void> _pick(Product p) async {
-    var product = p;
-    if (pos.soldOut(product)) {
-      pos.sounds.error();
-      final restocked = await restockProduct(context, pos, product);
-      if (restocked == null || !mounted) return;
-      product = restocked;
-    }
-    final left = product.daysLeft(pos.now());
-    if (left != null && left < 0 && mounted) {
-      pos.sounds.error();
-      toast(
-        context,
-        tr(
-          'انتهت صلاحية ${product.name} يوم ${dateText(product.expiry)}',
-          '${product.name} est périmé depuis le ${dateText(product.expiry)}',
-        ),
-        error: true,
-      );
-    }
+  /// Puts an item in the order, asking first for its size and extras when it has some.
+  Future<void> _pick(Product product) async {
     if (product.options.isNotEmpty) {
       if (!mounted) return;
       final line = await pickOptions(context, product);
@@ -118,9 +99,8 @@ class _SaleScreenState extends State<SaleScreen> {
     if (updateBlocks(pos, widget.updater)) return;
     final p = pos.byBarcode(code);
     if (p != null) return _pick(p);
+    // A code no item carries: nothing to add.
     pos.sounds.error();
-    final saved = await editProduct(context, pos, barcode: code);
-    if (saved != null && mounted) await _pick(saved);
   }
 
   /// Keyboard: Enter pays (and prints), + and - change the quantity, Delete
@@ -720,7 +700,7 @@ class _SaleScreenState extends State<SaleScreen> {
     final fee = await askNumber(
       context,
       title: tr('سعر التوصيل', 'Frais de livraison'),
-      label: tr('بالدينار، 0 لتوصيل مجاني', 'En dinars, 0 pour une livraison gratuite'),
+      label: tr('المبلغ (دج)، 0 = مجاني', 'Montant (DA), 0 = gratuit'),
       action: tr('تأكيد', 'Valider'),
       allowZero: true,
     );

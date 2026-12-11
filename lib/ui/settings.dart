@@ -6,7 +6,6 @@ import '../devices/receipt.dart';
 import '../state/pos.dart';
 import '../update/updater.dart';
 import 'dialogs.dart';
-import 'forms.dart';
 import 'pin.dart';
 import 'widgets.dart';
 import '../core/i18n.dart';
@@ -55,7 +54,6 @@ class SettingsScreen extends StatelessWidget {
       builder: (context, _) {
         final printers = pos.printer.list();
         final chosen = pos.text('printer');
-        final limit = pos.number('lowLimit', 10);
         return Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -98,66 +96,23 @@ class SettingsScreen extends StatelessWidget {
                                 onTap: () => createPin(context, pos),
                               ),
                             ]),
-                            _section(tr('معلومات المحل على التذكرة', 'Infos du magasin sur le ticket'), [
+                            _section(tr('معلومات المطعم على التذكرة', 'Infos du restaurant sur le ticket'), [
                               ValueBox(
-                                tr('اسم المحل', 'Nom du magasin'),
+                                tr('اسم المطعم', 'Nom du restaurant'),
                                 pos.text('shopName'),
-                                onTap: () => _text(context, 'shopName', tr('اسم المحل', 'Nom du magasin')),
+                                onTap: () => _text(context, 'shopName', tr('اسم المطعم', 'Nom du restaurant')),
                               ),
                               ValueBox(
                                 tr('الهاتف', 'Téléphone'),
                                 pos.text('shopPhone'),
-                                onTap: () => _text(context, 'shopPhone', tr('هاتف المحل', 'Téléphone du magasin')),
+                                onTap: () => _text(context, 'shopPhone', tr('هاتف المطعم', 'Téléphone du restaurant')),
                               ),
                               ValueBox(
                                 tr('العنوان', 'Adresse'),
                                 pos.text('shopAddress'),
-                                onTap: () => _text(context, 'shopAddress', tr('عنوان المحل', 'Adresse du magasin')),
+                                onTap: () => _text(context, 'shopAddress', tr('عنوان المطعم', 'Adresse du restaurant')),
                               ),
                             ]),
-                            _section(tr('الموردون', 'Fournisseurs'), [
-                              for (final s in pos.suppliers)
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Btn(
-                                        label: '${s.name}   ${s.phone}',
-                                        onTap: () => editSupplier(context, pos, s),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Btn(
-                                      icon: Icons.delete_outline,
-                                      fg: C.red,
-                                      width: 64,
-                                      onTap: () async {
-                                        if (await confirm(
-                                          context,
-                                          tr('حذف المورّد ${s.name}؟', 'Supprimer le fournisseur ${s.name} ?'),
-                                          tr('منتجاته تبقى دون مورّد.', 'Ses produits resteront sans fournisseur.'),
-                                          tr('حذف', 'Supprimer'),
-                                        )) {
-                                          pos.deleteSupplier(s.id!);
-                                        }
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              Btn(
-                                label: tr('مورّد جديد', 'Nouveau fournisseur'),
-                                icon: Icons.add,
-                                onTap: () => editSupplier(context, pos),
-                              ),
-                            ]),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          children: [
                             _section(tr('طابعة التذاكر 80mm', 'Imprimante tickets 80mm'), [
                               if (printers.isEmpty)
                                 Text(
@@ -246,10 +201,7 @@ class SettingsScreen extends StatelessWidget {
                                   final fee = await askNumber(
                                     context,
                                     title: tr('سعر التوصيل المعتاد', 'Frais de livraison habituels'),
-                                    label: tr(
-                                      'يُضاف لكل طلب توصيل ويمكن تغييره في الطلب. 0 = لا شيء',
-                                      'Ajouté à chaque livraison, modifiable dans la commande. 0 = aucun',
-                                    ),
+                                    label: tr('المبلغ (دج)، 0 = لا شيء', 'Montant (DA), 0 = aucun'),
                                     action: tr('حفظ', 'Enregistrer'),
                                     allowZero: true,
                                   );
@@ -286,49 +238,6 @@ class SettingsScreen extends StatelessWidget {
                                   pos.set('sounds', !pos.flag('sounds', true));
                                   pos.sounds.scanned();
                                 },
-                              ),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      tr('حد النواقص: أقل من $limit', 'Seuil des manquants : moins de $limit'),
-                                      style: ts(17),
-                                    ),
-                                  ),
-                                  Btn(
-                                    icon: Icons.remove,
-                                    width: 70,
-                                    onTap: limit > 1 ? () => pos.set('lowLimit', limit - 1) : null,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Btn(icon: Icons.add, width: 70, onTap: () => pos.set('lowLimit', limit + 1)),
-                                ],
-                              ),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      tr(
-                                        'تنبيه الصلاحية قبل ${pos.number('expiryDays', 7)} يوم',
-                                        'Alerte péremption ${pos.number('expiryDays', 7)} jours avant',
-                                      ),
-                                      style: ts(17),
-                                    ),
-                                  ),
-                                  Btn(
-                                    icon: Icons.remove,
-                                    width: 70,
-                                    onTap: pos.number('expiryDays', 7) > 0
-                                        ? () => pos.set('expiryDays', pos.number('expiryDays', 7) - 1)
-                                        : null,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Btn(
-                                    icon: Icons.add,
-                                    width: 70,
-                                    onTap: () => pos.set('expiryDays', pos.number('expiryDays', 7) + 1),
-                                  ),
-                                ],
                               ),
                             ]),
                             if (pos.backups != null)

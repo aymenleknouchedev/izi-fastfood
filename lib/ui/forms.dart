@@ -123,22 +123,14 @@ class _EditorState extends State<_Editor> {
     });
   }
 
-  Future<void> _chooseIcon() async {
-    final chosen = await pickIcon(context, art);
-    if (chosen != null && mounted) setState(() => art = chosen);
-  }
-
-  void _togglePinned() {
-    setState(() => pinned = !pinned);
-    if (pinned) _chooseIcon();
-  }
+  void _togglePinned() => setState(() => pinned = !pinned);
 
   Future<void> _save() async {
     final sell = int.tryParse(price) ?? 0;
     final buy = int.tryParse(cost);
     final quantity = double.tryParse(stock);
     if (name.text.trim().isEmpty || sell <= 0) {
-      return setState(() => error = tr('اكتب اسم المنتج وسعر البيع', 'Écrivez le nom du produit et le prix de vente'));
+      return setState(() => error = tr('اكتب اسم المنتج وسعره', 'Écrivez le nom et le prix du produit'));
     }
     if (scannedNew && (quantity == null || buy == null)) {
       return setState(() => error = tr('اكتب الكمية وسعر الشراء', 'Écrivez la quantité et le prix d’achat'));
@@ -165,7 +157,7 @@ class _EditorState extends State<_Editor> {
       if (!await requireOwner(
         context,
         widget.pos,
-        tr('إنقاص الكمية أو تغيير السعر للمالك فقط', 'Baisser la quantité ou changer le prix : propriétaire seulement'),
+        tr('تغيير السعر أو الخيارات للمالك فقط', 'Changer le prix ou les options : propriétaire seulement'),
       )) {
         return;
       }
@@ -254,14 +246,9 @@ class _EditorState extends State<_Editor> {
               flex: 3,
               child: TextBox(
                 controller: name,
-                hint: tr('اسم المنتج', 'Nom du produit'),
+                hint: tr('اسم المنتج (مثلاً: Pizza thon)', 'Nom du produit (ex. : Pizza thon)'),
                 onTap: () => _select(_Field.name),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 2,
-              child: _box(_Field.barcode, tr('الباركود (اختياري)', 'Code-barres (facultatif)'), barcode),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -280,58 +267,39 @@ class _EditorState extends State<_Editor> {
         const SizedBox(height: 8),
         Row(
           children: [
+            Expanded(flex: 2, child: _box(_Field.price, tr('السعر (دج)', 'Prix (DA)'), price)),
+            const SizedBox(width: 10),
             Expanded(
-              child: _box(
-                _Field.stock,
-                byWeight ? tr('الكمية (كغ)', 'Quantité (kg)') : tr('الكمية', 'Quantité'),
-                stock,
-              ),
+              flex: 2,
+              child: _box(_Field.cost, tr('التكلفة (اختياري، للربح)', 'Coût (facultatif, pour le bénéfice)'), cost),
             ),
             const SizedBox(width: 10),
-            Expanded(child: _box(_Field.cost, tr('سعر الشراء', 'Prix d’achat'), cost)),
-            const SizedBox(width: 10),
-            Expanded(child: _box(_Field.price, tr('سعر البيع', 'Prix de vente'), price)),
+            Expanded(
+              flex: 2,
+              child: CheckRow(tr('ظاهر في القائمة', 'Visible dans le menu'), pinned, onTap: _togglePinned),
+            ),
           ],
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(child: CheckRow(tr('ظاهر في القائمة', 'Visible dans le menu'), pinned, onTap: _togglePinned)),
-            const SizedBox(width: 10),
-            if (pinned) ...[Expanded(child: IconChoice(art, onTap: _chooseIcon)), const SizedBox(width: 10)],
-            Expanded(
-              child: Btn(
-                key: const ValueKey('options'),
-                label: options.isEmpty
-                    ? tr('الخيارات: لا شيء', 'Options : aucune')
-                    : tr(
-                        'الخيارات: ${options.map((g) => g.name).join('، ')}',
-                        'Options : ${options.map((g) => g.name).join(', ')}',
-                      ),
-                icon: Icons.tune,
-                height: 60,
-                size: 17,
-                color: options.isEmpty ? C.card : C.selected,
-                onTap: () async {
-                  final next = await editOptions(context, widget.pos, name.text.trim(), options);
-                  if (next != null && mounted) setState(() => options = next);
-                },
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Btn(
-                label: widget.pos.supplier(supplierId)?.name ?? tr('اختر المورّد', 'Choisir le fournisseur'),
-                icon: Icons.local_shipping_outlined,
-                height: 60,
-                size: 17,
-                onTap: () async {
-                  final choice = await pickSupplier(context, widget.pos, supplierId);
-                  if (choice != null && mounted) setState(() => supplierId = choice == 0 ? null : choice);
-                },
-              ),
-            ),
-          ],
+        Btn(
+          key: const ValueKey('options'),
+          label: options.isEmpty
+              ? tr(
+                  'الخيارات والإضافات: لا شيء (الحجم، الصلصة، الإضافات…)',
+                  'Options et suppléments : aucun (taille, sauce, suppléments…)',
+                )
+              : tr(
+                  'الخيارات والإضافات: ${options.map((g) => g.name).join('، ')}',
+                  'Options et suppléments : ${options.map((g) => g.name).join(', ')}',
+                ),
+          icon: Icons.tune,
+          height: 60,
+          size: 17,
+          color: options.isEmpty ? C.card : C.selected,
+          onTap: () async {
+            final next = await editOptions(context, widget.pos, name.text.trim(), options);
+            if (next != null && mounted) setState(() => options = next);
+          },
         ),
         const SizedBox(height: 10),
         Expanded(

@@ -403,7 +403,7 @@ Map<String, String> get auditKinds => {
   'sale': tr('بيع', 'Vente'),
   'cash': tr('الصندوق', 'Caisse'),
   'credit': tr('الدين', 'Crédit'),
-  'stock': tr('السلع', 'Produits'),
+  'stock': tr('القائمة', 'Menu'),
   'owner': tr('المالك', 'Propriétaire'),
   'app': tr('البرنامج', 'Programme'),
 };

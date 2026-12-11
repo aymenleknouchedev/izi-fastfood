@@ -82,37 +82,6 @@ void main() {
     expect(find.text('تراجع'), findsOneWidget);
   });
 
-  testWidgets('a scan on another page returns to the till and sells', (tester) async {
-    pos.setPin('12345');
-    pos.saveProduct(const Product(name: 'Jus', price: 90, barcode: '6130001'));
-    await start(tester);
-    await touch(tester, find.text('الإعدادات'));
-    // Touched, not typed: test keystrokes carry no time, so they would run into the scan.
-    for (final d in '12345'.split('')) {
-      await touch(tester, find.text(d).last);
-    }
-    await tester.ensureVisible(find.text('مورّد جديد'));
-    await tester.pumpAndSettle();
-    await touch(tester, find.text('مورّد جديد'));
-    await scan(tester, '6130001');
-    expect(find.text('الإعدادات'), findsOneWidget);
-    expect(find.text('طابعة التذاكر 80mm'), findsNothing);
-    expect(pos.total, 90);
-    await touch(tester, find.text('المزيد'));
-    await scan(tester, '6130001');
-    expect(find.text('آخر الفواتير'), findsNothing);
-    expect(pos.total, 180);
-  });
-
-  testWidgets('pages that use the scanner keep their scans', (tester) async {
-    pos.saveProduct(const Product(name: 'Jus', price: 90, cost: 60, stock: 4, barcode: '6130001'));
-    await start(tester);
-    await touch(tester, find.text('القائمة'));
-    await scan(tester, '6130001');
-    expect(find.text('أضف الكمية'), findsOneWidget);
-    expect(pos.total, 0);
-  });
-
   testWidgets('a worker records an expense', (tester) async {
     await start(tester);
     await touch(tester, find.text('الصندوق'));
@@ -125,47 +94,25 @@ void main() {
     expect((m.kind, m.amount), ('expense', 500));
   });
 
-  testWidgets('an unknown barcode opens the new product window', (tester) async {
-    await start(tester);
-    await scan(tester, '9990001');
-    expect(find.text('منتج غير مسجّل، أضفه'), findsOneWidget);
-    expect(find.text('الأيقونة'), findsNothing);
-    await tester.enterText(find.byType(TextField), 'Thé');
-    await touch(tester, find.text('الكمية'));
-    await type(tester, '12');
-    await touch(tester, find.text('سعر الشراء'));
-    await type(tester, '100');
-    await touch(tester, find.text('سعر البيع'));
-    await type(tester, '130');
-    await touch(tester, find.text('حفظ'));
-    final p = pos.byBarcode('9990001')!;
-    expect((p.name, p.stock, p.cost, p.price, p.pinned), ('Thé', 12, 100, 130, false));
-    expect(pos.total, 130);
-  });
-
-  testWidgets('a home screen product needs no barcode and wears a chosen icon', (tester) async {
+  testWidgets('the owner adds a menu item with a price, a section and extras', (tester) async {
     await start(tester);
     await touch(tester, find.text('القائمة'));
+    await touch(tester, find.text('Burgers'));
     await touch(tester, find.text('منتج جديد').last);
-    await tester.enterText(find.byType(TextField), 'دجاج');
-    await touch(tester, find.text('الأيقونة'));
-    await touch(tester, find.byKey(const Key('icon chicken')));
-    await touch(tester, find.text('سعر البيع'));
-    await type(tester, '450');
+    await tester.enterText(find.byType(TextField), 'Burger maison');
+    await touch(tester, find.text('السعر (دج)'));
+    await type(tester, '550');
+    await touch(tester, find.byKey(const ValueKey('options')));
+    await touch(tester, find.text('نسخ من منتج آخر'));
+    await touch(tester, find.text('Sandwich poulet').last);
+    await touch(tester, find.text('حفظ').last);
     await touch(tester, find.text('حفظ'));
-    final p = named('دجاج');
-    expect((p.barcode, p.pinned, p.art, p.price), (null, true, 'chicken', 450));
-  });
-
-  testWidgets('an empty shelf asks for the new goods before selling', (tester) async {
-    pos.saveProduct(const Product(name: 'Jus', price: 90, cost: 60, stock: 0, barcode: '6130001'));
-    await start(tester);
-    await scan(tester, '6130001');
-    expect(find.text('أضف الكمية'), findsOneWidget);
-    await type(tester, '5');
-    await touch(tester, find.text('أضف الكمية'));
-    expect(pos.byBarcode('6130001')!.stock, 5);
-    expect(pos.total, 90);
+    final p = named('Burger maison');
+    expect((p.price, p.pinned, p.barcode, p.stock), (550, true, null, null));
+    expect(pos.category(p.categoryId)!.name, 'Burgers');
+    expect(p.options.map((g) => g.name), containsAll(['Sauces', 'Suppléments']));
+    await touch(tester, find.byKey(ValueKey('visible ${p.id}')));
+    expect(named('Burger maison').pinned, isFalse);
   });
 
   testWidgets('an item with options asks for the size and extras', (tester) async {
@@ -312,13 +259,15 @@ void main() {
         await touch(tester, find.text('Pizza viande').first);
         await close();
         await touch(tester, find.text(tr('القائمة', 'Menu')));
-        await touch(tester, find.text(tr('الشاشة الرئيسية', 'Écran principal')));
-        await touch(tester, find.text(tr('منتج جديد', 'Nouveau produit')));
-        await touch(tester, find.text(tr('سعر البيع', 'Prix de vente')));
-        await touch(tester, find.text(tr('الأيقونة', 'Icône')));
+        await touch(tester, find.text(tr('منتج جديد', 'Nouveau produit')).last);
+        await touch(tester, find.text(tr('السعر (دج)', 'Prix (DA)')));
+        await touch(tester, find.byKey(const ValueKey('options')));
+        await touch(tester, find.text(tr('مجموعة خيارات جديدة', 'Nouveau groupe')));
         await close();
         await close();
-        await touch(tester, find.text(tr('كمية', 'Stock')).first);
+        await close();
+        await touch(tester, find.text('Pizzas').last);
+        await touch(tester, find.text('Pizza viande').last);
         await close();
         await press(tester, LogicalKeyboardKey.escape);
 
@@ -334,9 +283,9 @@ void main() {
             await press(tester, LogicalKeyboardKey.escape);
           }
           if (label == tr('الإعدادات', 'Réglages')) {
-            await tester.ensureVisible(find.text(tr('مورّد جديد', 'Nouveau fournisseur')));
+            await tester.ensureVisible(find.byKey(const ValueKey('default delivery fee')));
             await tester.pumpAndSettle();
-            await touch(tester, find.text(tr('مورّد جديد', 'Nouveau fournisseur')));
+            await touch(tester, find.byKey(const ValueKey('default delivery fee')));
             await close();
           }
           await press(tester, LogicalKeyboardKey.escape);
