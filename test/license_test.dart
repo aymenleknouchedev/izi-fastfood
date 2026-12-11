@@ -39,6 +39,9 @@ class FakeServer implements LicenceClient {
   final ed.KeyPair keys;
   String status = 'pending';
   bool online = true;
+
+  /// The end of the free days the server gives with a 'trial' reply.
+  DateTime trialUntil = DateTime(2026, 12, 17);
   final asked = <Map<String, Object?>>[];
 
   String get publicKey => base64.encode(keys.publicKey.bytes);
@@ -56,7 +59,17 @@ class FakeServer implements LicenceClient {
     if (!online) throw Exception('no internet');
     return (
       status: status,
-      licence: status == 'active' ? sign({'p': request['product'], 'm': request['machine'], 'i': 1, 't': 0}) : null,
+      licence: switch (status) {
+        'active' => sign({'p': request['product'], 'm': request['machine'], 'i': 1, 't': 0}),
+        'trial' => sign({
+          'p': request['product'],
+          'm': request['machine'],
+          'i': 1,
+          't': 0,
+          'x': trialUntil.millisecondsSinceEpoch ~/ 1000,
+        }),
+        _ => null,
+      },
     );
   }
 }
@@ -189,6 +202,61 @@ void main() {
       copy.dispose();
     });
 
+    test('a trial works offline for its days, then stops by itself', () async {
+      server.status = 'trial';
+      final act = make()..start();
+      await act.check();
+      expect(act.active, isTrue);
+      expect(act.trialDaysLeft, 7);
+      server.online = false;
+      now = DateTime(2026, 12, 16, 22);
+      expect(act.active, isTrue);
+      expect(act.trialDaysLeft, 1);
+      now = DateTime(2026, 12, 17, 0, 1);
+      await act.check();
+      expect(act.active, isFalse, reason: 'no internet needed to stop');
+      expect(act.trialOver, isTrue);
+
+      // Putting the date back does not open it again.
+      now = DateTime(2026, 12, 12);
+      expect(act.active, isFalse);
+      act.dispose();
+    });
+
+    test('the clock seen is kept, so a restart with the date put back stays closed', () async {
+      server.status = 'trial';
+      final first = make()..start();
+      await first.check();
+      now = DateTime(2026, 12, 20);
+      await first.check(); // the till was on, so it noted the date
+      first.dispose();
+      final again = make()..start();
+      now = DateTime(2026, 12, 11);
+      expect(again.active, isFalse);
+      again.dispose();
+    });
+
+    test('the owner approves a trial: the licence is then for good', () async {
+      server.status = 'trial';
+      final act = make();
+      await act.check();
+      server.status = 'active';
+      await act.check();
+      now = DateTime(2027, 6, 1);
+      expect((act.active, act.trialEnd), (true, null));
+      act.dispose();
+    });
+
+    test('the server says the trial ended: the till locks', () async {
+      server.status = 'trial';
+      final act = make();
+      await act.check();
+      server.status = 'trial_ended';
+      await act.check();
+      expect((act.active, act.trialOver), (false, true));
+      act.dispose();
+    });
+
     test('IZI Food has no offline grace: a till must be activated once', () async {
       server.online = false;
       final act = make();
@@ -209,6 +277,30 @@ void main() {
       server = FakeServer();
     });
     tearDown(() => pos.db.close());
+
+    testWidgets('a trial shows its days left, then the end of the trial', (tester) async {
+      tester.view.physicalSize = const Size(1366, 768);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var now = DateTime(2026, 12, 10);
+      final shop = Pos(Db.memory(), clock: () => now);
+      addTearDown(shop.db.close);
+      server.status = 'trial';
+      final act = Activation(shop, machine: a, client: server, publicKey: server.publicKey);
+      await tester.runAsync(act.check);
+      await tester.pumpWidget(PosApp(shop, activation: act));
+      await tester.pumpAndSettle();
+      expect(find.byType(SaleScreen), findsOneWidget);
+      expect(find.text('نسخة تجريبية: بقي 7 أيام'), findsOneWidget);
+
+      now = DateTime(2026, 12, 18);
+      server.status = 'trial_ended';
+      await tester.runAsync(act.check);
+      await tester.pumpAndSettle();
+      expect(find.byType(ActivationScreen), findsOneWidget);
+      expect(find.text('انتهت الفترة التجريبية'), findsOneWidget);
+      act.dispose();
+    });
 
     testWidgets('the till stays locked until the owner approves it', (tester) async {
       tester.view.physicalSize = const Size(1366, 768);

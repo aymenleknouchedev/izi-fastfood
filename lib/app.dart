@@ -90,7 +90,13 @@ class _PosAppState extends State<PosApp> {
         : ListenableBuilder(
             listenable: activation!,
             builder: (context, _) => activation!.active
-                ? SaleScreen(pos, updater: updater)
+                ? Stack(
+                    textDirection: TextDirection.ltr,
+                    children: [
+                      SaleScreen(pos, updater: updater),
+                      if (activation!.trialEnd != null) TrialBadge(activation!),
+                    ],
+                  )
                 : ActivationScreen(activation!, updater: updater),
           ),
   );

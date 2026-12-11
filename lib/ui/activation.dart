@@ -38,7 +38,16 @@ class ActivationScreen extends StatelessWidget {
   );
 
   Widget _content(BuildContext context) {
-    final (icon, color, title, text) = switch (activation.status) {
+    final (icon, color, title, text) = switch (activation.trialOver ? 'trial_ended' : activation.status) {
+      'trial_ended' => (
+        Icons.timer_off_outlined,
+        C.red,
+        tr('انتهت الفترة التجريبية', 'La période d’essai est terminée'),
+        tr(
+          'اتصل بصاحب البرنامج وأعطه رمز الجهاز لتفعيله.\nيفتح البرنامج وحده بعد موافقته، وتبقى كل بياناتك.',
+          'Appelez l’éditeur et donnez-lui le code pour l’activer.\nLe programme s’ouvre tout seul après son accord ; vos données restent.',
+        ),
+      ),
       'pending' => (
         Icons.hourglass_top,
         C.accentShade,
@@ -177,6 +186,40 @@ class ActivationScreen extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// A corner reminder while the till runs on its free days.
+class TrialBadge extends StatelessWidget {
+  const TrialBadge(this.activation, {super.key});
+  final Activation activation;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = activation.trialDaysLeft;
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: 0,
+      child: IgnorePointer(
+        child: Center(
+          child: Container(
+            key: const ValueKey('trial badge'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+            decoration: BoxDecoration(
+              color: days <= 2 ? C.red : C.accentShade,
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
+            ),
+            child: Text(
+              days <= 1
+                  ? tr('نسخة تجريبية: آخر يوم', 'Version d’essai : dernier jour')
+                  : tr('نسخة تجريبية: بقي $days أيام', 'Version d’essai : $days jours restants'),
+              style: ts(14, color: Colors.white),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -52,6 +52,12 @@ bool licenceFits(String publicKey, String licence, String product, String machin
   return data != null && data['p'] == product && data['m'] == machine;
 }
 
+/// When a trial licence stops working; null for a licence for good.
+DateTime? licenceEnd(String publicKey, String licence) {
+  final x = readLicence(publicKey, licence)?['x'];
+  return x is int ? DateTime.fromMillisecondsSinceEpoch(x * 1000) : null;
+}
+
 Uint8List _unb64(String s) => base64Url.decode(s.padRight((s.length + 3) ~/ 4 * 4, '='));
 
 String _base32(List<int> bytes) {
